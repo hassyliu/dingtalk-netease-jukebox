@@ -23,6 +23,10 @@ public sealed class AppSettings
     public string ClientId { get; set; } = "";
     public string ClientSecretProtected { get; set; } = "";
     [JsonIgnore] public string ClientSecret { get; set; } = "";
+    /// <summary>互动卡片模板 ID（开发者后台 → 卡片平台），留空就用普通文字回复。</summary>
+    public string CardPlayerTemplateId { get; set; } = "";
+    public string CardSearchTemplateId { get; set; } = "";
+    public string CardTopTemplateId { get; set; } = "";
 
     // ---- 点歌规则 ----
     public List<string> Admins { get; set; } = new();

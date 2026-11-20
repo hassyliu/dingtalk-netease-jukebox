@@ -23,6 +23,8 @@ public sealed class DingTalkBot
         - **搜 歌名** 列出搜索结果，再发 **选 N** 点第 N 首
         - **点歌 网易云链接** 精确点歌
         - **列表** 查看播放列表
+        - **面板** 发一张播放面板卡片，可以直接点按钮切歌、暂停、点歌
+        - **吊顶** 把播放面板固定在群顶部（管理员）
         - **当前** 查看正在播放
         - **切歌** 跳过当前歌曲
         - **暂停 / 继续**
@@ -41,12 +43,14 @@ public sealed class DingTalkBot
 
     public string Status { get; private set; } = "未配置";
     public string? LastMessage { get; private set; }
+    public DingTalkCards Cards { get; }
 
     public DingTalkBot(AppSettings cfg, Jukebox jb, NcmClient ncm)
     {
         _cfg = cfg;
         _jb = jb;
         _ncm = ncm;
+        Cards = new DingTalkCards(cfg, jb, ncm);
     }
 
     // ================= 连接 =================
@@ -60,6 +64,7 @@ public sealed class DingTalkBot
         _cts = new CancellationTokenSource();
         var ct = _cts.Token;
         Status = "连接中…";
+        Cards.Start();
         _loop = Task.Run(() => RunAsync(_cfg.ClientId.Trim(), _cfg.ClientSecret.Trim(), ct));
     }
 
@@ -68,6 +73,7 @@ public sealed class DingTalkBot
         if (_cts == null)
             return;
         _cts.Cancel();
+        Cards.Stop();
         try
         {
             if (_loop != null)
@@ -148,7 +154,11 @@ public sealed class DingTalkBot
         {
             clientId,
             clientSecret = secret,
-            subscriptions = new[] { new { type = "CALLBACK", topic = BotTopic } },
+            subscriptions = new[]
+            {
+                new { type = "CALLBACK", topic = BotTopic },
+                new { type = "CALLBACK", topic = DingTalkCards.CallbackTopic },
+            },
             ua = "dingtalk-stream-dotnet/diangeji-1.0",
             localIp = "127.0.0.1",
         });
@@ -224,6 +234,8 @@ public sealed class DingTalkBot
                 await SendAckAsync(ws, messageId, "{\"response\":null}", ct);
                 if (topic == BotTopic)
                     _ = Task.Run(() => OnBotMessageAsync(data));
+                else if (topic == DingTalkCards.CallbackTopic)
+                    _ = Task.Run(() => Cards.OnCallbackAsync(data));
             }
             else if (type == "EVENT")
             {
@@ -253,11 +265,20 @@ public sealed class DingTalkBot
     }
 
     // ================= 消息处理 =================
-    private sealed record Sender(string Nick, string Id, string Webhook, long WebhookExpire);
+    private sealed record Sender(string Nick, string Id, string Webhook, long WebhookExpire,
+        string ConvId = "", bool IsGroup = false, string RobotCode = "")
+    {
+        /// <summary>能不能往这个会话发卡片（模拟测试时没有会话）。</summary>
+        public bool CanCard => ConvId != "" && Id != "";
+
+        public DingTalkCards.Target Target => new(ConvId, IsGroup, Id, RobotCode);
+    }
 
     private abstract record Reply;
     private sealed record TextReply(string Text) : Reply;
     private sealed record MarkdownReply(string Title, string Text) : Reply;
+    /// <summary>已经用卡片回复过了。</summary>
+    private sealed record NoReply : Reply;
 
     private async Task OnBotMessageAsync(string data)
     {
@@ -278,7 +299,11 @@ public sealed class DingTalkBot
                 m["senderNick"]?.GetValue<string>() ?? "某人",
                 staffId,
                 m["sessionWebhook"]?.GetValue<string>() ?? "",
-                m["sessionWebhookExpiredTime"]?.GetValue<long>() ?? 0);
+                m["sessionWebhookExpiredTime"]?.GetValue<long>() ?? 0,
+                m["conversationId"]?.GetValue<string>() ?? "",
+                m["conversationType"]?.GetValue<string>() == "2",
+                m["robotCode"]?.GetValue<string>() is { Length: > 0 } rc ? rc : _cfg.ClientId.Trim());
+            Cards.RememberNick(sender.Id, sender.Nick);
             LastMessage = DateTime.Now.ToString("HH:mm:ss");
             Log.Info($"{sender.Nick}: {text}");
 
@@ -296,6 +321,7 @@ public sealed class DingTalkBot
                 Log.Error("处理钉钉消息出错", e);
                 reply = new TextReply("出错了：" + e.Message);
             }
+            Cards.Kick();
             await SendReplyAsync(sender, reply);
         }
         catch (Exception e)
@@ -306,7 +332,7 @@ public sealed class DingTalkBot
 
     private async Task SendReplyAsync(Sender s, Reply reply)
     {
-        if (s.Webhook == "")
+        if (s.Webhook == "" || reply is NoReply)
             return;
         object body = reply switch
         {
@@ -335,7 +361,7 @@ public sealed class DingTalkBot
             {
                 MarkdownReply md => md.Text,
                 TextReply t => t.Text,
-                _ => "",
+                _ => "(卡片)",
             };
         }
         catch (Exception e) when (e is JukeboxException or NcmException)
@@ -391,7 +417,17 @@ public sealed class DingTalkBot
                 _jb.Resume();
                 return new TextReply("继续播放");
             case "列表" or "队列" or "歌单" or "播放列表" or "list":
-                return ListReply();
+                return await PanelAsync(s, fallback: ListReply);
+            case "面板" or "控制台" or "播放器" or "卡片" or "panel":
+                return await PanelAsync(s, fallback: () => new TextReply(
+                    "还没有配置播放面板卡片：在点歌机「设置 → 钉钉机器人 → 互动卡片」里填写卡片模板 ID"));
+            case "吊顶":
+                if (!isAdmin)
+                    return new TextReply("只有管理员可以设置吊顶面板");
+                if (!Cards.TopEnabled || !s.CanCard)
+                    return new TextReply("还没有配置吊顶卡片：在点歌机「设置 → 钉钉机器人 → 互动卡片」里填写吊顶卡片模板 ID");
+                await Cards.SendTopAsync(s.Target);
+                return new TextReply("播放面板已固定在群顶部");
             case "当前" or "正在播放" or "现在" or "np":
                 return NowReply();
             case "删除" or "删":
@@ -451,6 +487,18 @@ public sealed class DingTalkBot
             return new TextReply($"没搜到「{arg}」");
         lock (_searches)
             _searches[s.Id] = (DateTime.Now, results);
+        if (Cards.SearchEnabled && s.CanCard)
+        {
+            try
+            {
+                await Cards.SendSearchAsync(s.Target, arg, results);
+                return new NoReply();
+            }
+            catch (JukeboxException e)
+            {
+                Log.Warn("发送搜索卡片失败，改用文字回复：" + e.Message);
+            }
+        }
         var lines = results.Select((x, i) => $"{i + 1}. {x.Name} - {x.Artists}{(x.Fee == 1 ? "（VIP）" : "")}");
         return new MarkdownReply("搜索结果", $"#### 搜索「{arg}」\n" + string.Join("\n", lines) + "\n\n发送 **选 N** 点歌");
     }
@@ -467,6 +515,22 @@ public sealed class DingTalkBot
         var song = entry.Results[n - 1];
         await _jb.AddAsync(song, s.Nick, s.Id, "dingtalk", notify: notify);
         return new TextReply($"已点 {Fmt.Song(song)}");
+    }
+
+    /// <summary>发播放面板卡片；没配置或发送失败时用 fallback 的文字回复。</summary>
+    private async Task<Reply> PanelAsync(Sender s, Func<Reply> fallback)
+    {
+        if (!Cards.PlayerEnabled || !s.CanCard)
+            return fallback();
+        try
+        {
+            await Cards.SendPlayerAsync(s.Target);
+            return new NoReply();
+        }
+        catch (JukeboxException e)
+        {
+            return new TextReply("播放面板发送失败：" + e.Message);
+        }
     }
 
     private Reply NowReply()
