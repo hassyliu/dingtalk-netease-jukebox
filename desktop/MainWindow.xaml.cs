@@ -34,7 +34,12 @@ public partial class MainWindow : FluentWindow
         ShowOverlay("正在启动…", busy: true);
         try
         {
-            _svc ??= await Task.Run(Services.Start);
+            _svc ??= await Task.Run(() =>
+            {
+                Secret.Protector = new DpapiProtector();
+                NAudio.MediaFoundation.MediaFoundationApi.Startup();
+                return Services.Start(new AudioPlayer());
+            });
         }
         catch (Exception e)
         {

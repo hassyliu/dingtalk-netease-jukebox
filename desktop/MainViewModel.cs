@@ -469,6 +469,9 @@ public partial class MainViewModel : ObservableObject
     [ObservableProperty] private string _clientId = "";
     [ObservableProperty] private string _clientSecret = "";
     [ObservableProperty] private string _secretPlaceholder = "";
+    [ObservableProperty] private string _cardPlayerTemplateId = "";
+    [ObservableProperty] private string _cardSearchTemplateId = "";
+    [ObservableProperty] private string _cardTopTemplateId = "";
     [ObservableProperty] private string _admins = "";
     [ObservableProperty] private double? _maxSongs = 0;
     [ObservableProperty] private bool _skipTrial = true;
@@ -480,6 +483,9 @@ public partial class MainViewModel : ObservableObject
         ClientId = Cfg.ClientId;
         ClientSecret = "";
         SecretPlaceholder = Cfg.ClientSecret != "" ? "已保存，留空表示不修改" : "";
+        CardPlayerTemplateId = Cfg.CardPlayerTemplateId;
+        CardSearchTemplateId = Cfg.CardSearchTemplateId;
+        CardTopTemplateId = Cfg.CardTopTemplateId;
         Admins = string.Join("，", Cfg.Admins);
         MaxSongs = Cfg.MaxSongsPerUser;
         SkipTrial = Cfg.SkipTrial;
@@ -501,6 +507,9 @@ public partial class MainViewModel : ObservableObject
         var botChanged = newId != Cfg.ClientId || newSecret != Cfg.ClientSecret;
         Cfg.ClientId = newId;
         Cfg.ClientSecret = newSecret;
+        Cfg.CardPlayerTemplateId = CardPlayerTemplateId.Trim();
+        Cfg.CardSearchTemplateId = CardSearchTemplateId.Trim();
+        Cfg.CardTopTemplateId = CardTopTemplateId.Trim();
         Cfg.Admins = Admins.Split(new[] { ',', '，', ';', '；', '\n', '\r' }, StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToList();
         Cfg.MaxSongsPerUser = Math.Max(0, (int)(MaxSongs ?? 0));
         Cfg.SkipTrial = SkipTrial;

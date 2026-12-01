@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- 跨平台核心：网易云、点歌队列、钉钉机器人和卡片。Windows 桌面端和 Android 端共用。 -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>DianGeJi</RootNamespace>
+    <AssemblyName>DianGeJi.Core</AssemblyName>
+    <IsTrimmable>false</IsTrimmable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="SelfTest" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- 网页控制台里的网易云登录二维码 -->
+    <PackageReference Include="QRCoder" Version="1.8.1" />
+  </ItemGroup>
+
+</Project>

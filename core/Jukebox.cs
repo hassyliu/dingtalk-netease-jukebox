@@ -35,22 +35,23 @@ public sealed class Jukebox
     private readonly List<Song> _history = new();
     private readonly List<EventItem> _events = new();
     private readonly Dictionary<string, Notify> _notify = new();
-    private readonly Dictionary<string, Task<string>> _downloads = new();
+    private readonly Dictionary<string, Download> _downloads = new();
     private readonly AutoResetEvent _wake = new(false);
 
     private Song? _current;
     private bool _loading;
-    private bool _skipLoading;
+    private CancellationTokenSource? _loadCts;
     private List<Song> _idleSongs = new();
     private readonly Queue<Song> _idlePool = new();
     private volatile bool _running;
 
-    public AudioPlayer Player { get; } = new();
+    public IAudioPlayer Player { get; }
 
-    public Jukebox(AppSettings cfg, NcmClient ncm)
+    public Jukebox(AppSettings cfg, NcmClient ncm, IAudioPlayer player)
     {
         _cfg = cfg;
         _ncm = ncm;
+        Player = player;
         Player.Volume = cfg.Volume;
         Player.SetDeviceName(cfg.Device);
         Player.TrackEnded += OnTrackEnded;
@@ -176,9 +177,7 @@ public sealed class Jukebox
                 _queue.RemoveAt(0);
                 return s;
             }
-            if (_idlePool.Count == 0 && _idleSongs.Count > 0)
-                foreach (var s in _idleSongs.OrderBy(_ => Random.Shared.Next()))
-                    _idlePool.Enqueue(s);
+            RefillIdlePool();
             if (_idlePool.Count > 0)
             {
                 var s = _idlePool.Dequeue().Clone();
@@ -190,6 +189,26 @@ public sealed class Jukebox
             }
         }
         return null;
+    }
+
+    /// <summary>空闲歌单随机池用完时重新洗牌（调用方持有 _gate）。</summary>
+    private void RefillIdlePool()
+    {
+        if (_idlePool.Count == 0 && _idleSongs.Count > 0)
+            foreach (var s in _idleSongs.OrderBy(_ => Random.Shared.Next()))
+                _idlePool.Enqueue(s);
+    }
+
+    /// <summary>下一首会播的歌（不出队），用来提前下载。</summary>
+    private Song? PeekNext()
+    {
+        lock (_gate)
+        {
+            if (_queue.Count > 0)
+                return _queue[0];
+            RefillIdlePool();
+            return _idlePool.Count > 0 ? _idlePool.Peek() : null;
+        }
     }
 
     private void Worker()
@@ -212,16 +231,24 @@ public sealed class Jukebox
 
     private void PlaySong(Song song)
     {
+        var cts = new CancellationTokenSource();
         lock (_gate)
         {
             _current = song;
             _loading = true;
-            _skipLoading = false;
+            _loadCts = cts;
         }
         string path;
         try
         {
-            path = EnsureFileAsync(song).GetAwaiter().GetResult();
+            // 等下载时可以被切歌打断：不再傻等整首歌下完才处理下一首
+            path = EnsureFileAsync(song).WaitAsync(cts.Token).GetAwaiter().GetResult();
+        }
+        catch (OperationCanceledException) when (cts.IsCancellationRequested)
+        {
+            CancelDownloadUnlessNext(song);
+            _wake.Set();
+            return;
         }
         catch (Exception e)
         {
@@ -230,6 +257,7 @@ public sealed class Jukebox
                 if (_current == song)
                     _current = null;
                 _loading = false;
+                _loadCts = null;
             }
             var msg = $"{Fmt.Song(song)} 无法播放，已跳过：{e.Message}";
             Event(msg);
@@ -240,12 +268,13 @@ public sealed class Jukebox
         }
         lock (_gate)
         {
-            _loading = false;
-            if (_skipLoading || _current != song)
+            if (cts.IsCancellationRequested || _current != song)
             {
                 _wake.Set();
                 return;
             }
+            _loading = false;
+            _loadCts = null;
         }
         try
         {
@@ -269,9 +298,7 @@ public sealed class Jukebox
 
     private async Task PrefetchAsync()
     {
-        Song? next;
-        lock (_gate)
-            next = _queue.Count > 0 ? _queue[0] : null;
+        var next = PeekNext();
         if (next == null)
             return;
         try
@@ -293,6 +320,8 @@ public sealed class Jukebox
         return null;
     }
 
+    private sealed record Download(Task<string> Task, CancellationTokenSource Cts);
+
     private Task<string> EnsureFileAsync(Song song)
     {
         var hit = Cached(song.Id);
@@ -304,32 +333,60 @@ public sealed class Jukebox
         var key = $"{song.Id}_{_cfg.Quality}";
         lock (_gate)
         {
-            if (_downloads.TryGetValue(key, out var running))
-                return running;
-            var t = DownloadAsync(song, _cfg.Quality);
-            _downloads[key] = t;
-            _ = t.ContinueWith(_ => { lock (_gate) _downloads.Remove(key); });
-            return t;
+            if (_downloads.TryGetValue(key, out var running) && !running.Cts.IsCancellationRequested)
+                return running.Task;
+            var cts = new CancellationTokenSource();
+            var dl = new Download(DownloadAsync(song, _cfg.Quality, cts.Token), cts);
+            _downloads[key] = dl;
+            _ = dl.Task.ContinueWith(_ =>
+            {
+                lock (_gate)
+                    if (_downloads.TryGetValue(key, out var d) && d == dl)
+                        _downloads.Remove(key);
+                cts.Dispose();
+            }, TaskScheduler.Default);
+            return dl.Task;
         }
     }
 
-    private async Task<string> DownloadAsync(Song song, string quality)
+    /// <summary>切歌后放弃这首歌的下载，省得和接下来要放的歌抢带宽；如果它正好是下一首就留着。</summary>
+    private void CancelDownloadUnlessNext(Song song)
     {
+        if (PeekNext()?.Id == song.Id)
+            return;
+        lock (_gate)
+            if (_downloads.TryGetValue($"{song.Id}_{_cfg.Quality}", out var d))
+                try { d.Cts.Cancel(); } catch (ObjectDisposedException) { }
+    }
+
+    private async Task<string> DownloadAsync(Song song, string quality, CancellationToken ct)
+    {
+        await Task.Yield(); // 不在持有 _gate 的线程上同步执行
         var info = await _ncm.SongUrlAsync(song.Id, quality);
+        ct.ThrowIfCancellationRequested();
         if (string.IsNullOrEmpty(info.Url))
             throw new JukeboxException("无版权或需要 VIP");
         if (info.Trial && _cfg.SkipTrial)
             throw new JukeboxException("只能试听 30 秒（需要 VIP 或单曲购买）");
         var ext = info.Type is "mp3" or "flac" or "m4a" or "aac" ? info.Type : "mp3";
         var dst = Path.Combine(AppPaths.Cache, $"{song.Id}_{quality}.{ext}");
-        var part = dst + ".part";
-        using (var resp = await _download.GetAsync(info.Url, HttpCompletionOption.ResponseHeadersRead))
+        // 每次下载用独立的临时文件，取消后马上重新下载同一首也不会冲突
+        var part = $"{dst}.{NewUid()}.part";
+        try
         {
-            resp.EnsureSuccessStatusCode();
-            await using var fs = File.Create(part);
-            await resp.Content.CopyToAsync(fs);
+            using (var resp = await _download.GetAsync(info.Url, HttpCompletionOption.ResponseHeadersRead, ct))
+            {
+                resp.EnsureSuccessStatusCode();
+                await using var fs = File.Create(part);
+                await resp.Content.CopyToAsync(fs, ct);
+            }
+            File.Move(part, dst, overwrite: true);
         }
-        File.Move(part, dst, overwrite: true);
+        catch
+        {
+            TryDelete(part);
+            throw;
+        }
         TrimCache();
         return dst;
     }
@@ -472,7 +529,8 @@ public sealed class Jukebox
             cur = _current;
             if (_loading)
             {
-                _skipLoading = true;
+                _loadCts?.Cancel();
+                _loadCts = null;
                 _loading = false;
                 _current = null;
             }

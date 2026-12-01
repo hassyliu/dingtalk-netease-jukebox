@@ -1,5 +1,10 @@
 desktop/bin/
 desktop/obj/
+core/bin/
+core/obj/
+android/bin/
+android/obj/
 .vs/
 *.user
 *.exe
+*.apk
