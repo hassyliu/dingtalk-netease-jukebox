@@ -6,7 +6,7 @@ namespace DianGeJi.Core;
 
 /// <summary>
 /// 用户设置，保存在 %APPDATA%\点歌机\settings.json。
-/// Client Secret 用 DPAPI 加密后存储（ClientSecretProtected），内存里才是明文。
+/// Client Secret 加密后存储在 ClientSecretProtected（Windows DPAPI / Android Keystore），内存里才是明文。
 /// </summary>
 public sealed class AppSettings
 {
@@ -43,6 +43,11 @@ public sealed class AppSettings
 
     // ---- 窗口 ----
     public bool CloseToTray { get; set; } = true;
+
+    // ---- 网页控制台（Android 端） ----
+    /// <summary>访问密钥，第一次启动时随机生成。</summary>
+    public string WebKey { get; set; } = "";
+    public int WebPort { get; set; } = 8848;
 
     public static AppSettings Load()
     {

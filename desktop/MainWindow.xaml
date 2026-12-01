@@ -3,6 +3,7 @@
                  xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
                  xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
                  xmlns:local="clr-namespace:DianGeJi"
+                 xmlns:m="clr-namespace:DianGeJi;assembly=DianGeJi.Core"
                  Title="点歌机" Width="1160" Height="780" MinWidth="900" MinHeight="620"
                  WindowStartupLocation="CenterScreen"
                  ExtendsContentIntoTitleBar="True"
@@ -152,7 +153,7 @@
                                     </Style>
                                 </ui:ListView.ItemContainerStyle>
                                 <ui:ListView.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type local:Song}">
+                                    <DataTemplate DataType="{x:Type m:Song}">
                                         <Grid Height="54">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="34" />
@@ -225,7 +226,7 @@
                                     </Style>
                                 </ui:ListView.ItemContainerStyle>
                                 <ui:ListView.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type local:Song}">
+                                    <DataTemplate DataType="{x:Type m:Song}">
                                         <Grid Height="54">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="54" />
@@ -314,7 +315,7 @@
                                              Visibility="{Binding IsLoadingPlaylists, Converter={StaticResource BoolToVis}}" />
                             <ItemsControl ItemsSource="{Binding MyPlaylists}">
                                 <ItemsControl.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type local:Playlist}">
+                                    <DataTemplate DataType="{x:Type m:Playlist}">
                                         <Border Padding="10,8" Margin="0,0,0,4" CornerRadius="6"
                                                 Background="{DynamicResource CardBackgroundFillColorDefaultBrush}"
                                                 BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}" BorderThickness="1">
@@ -364,7 +365,7 @@
                                     </Style>
                                 </ui:ListView.ItemContainerStyle>
                                 <ui:ListView.ItemTemplate>
-                                    <DataTemplate DataType="{x:Type local:Song}">
+                                    <DataTemplate DataType="{x:Type m:Song}">
                                         <Grid Height="54">
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="54" />
@@ -393,7 +394,7 @@
                             <ScrollViewer>
                                 <ItemsControl ItemsSource="{Binding Events}">
                                     <ItemsControl.ItemTemplate>
-                                        <DataTemplate DataType="{x:Type local:EventItem}">
+                                        <DataTemplate DataType="{x:Type m:EventItem}">
                                             <Grid Margin="0,4">
                                                 <Grid.ColumnDefinitions>
                                                     <ColumnDefinition Width="62" />

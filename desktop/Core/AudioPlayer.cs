@@ -8,7 +8,7 @@ namespace DianGeJi.Core;
 /// 本地播放器：Media Foundation 解码（mp3 / flac / m4a）→ WASAPI 输出到指定声卡。
 /// 一次只放一个文件；自然播完时触发 TrackEnded。所有方法线程安全。
 /// </summary>
-public sealed class AudioPlayer : IDisposable
+public sealed class AudioPlayer : IAudioPlayer, IDisposable
 {
     private readonly object _gate = new();
     private MediaFoundationReader? _reader;

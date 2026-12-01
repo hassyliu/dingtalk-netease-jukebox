@@ -1,6 +1,6 @@
 @echo off
 chcp 65001 >nul
-rem 重新编译并打包成单个 点歌机.exe（需要 .NET 8 SDK）
+rem 重新编译并打包成单个 点歌机.exe（需要 .NET 10 SDK）
 cd /d "%~dp0desktop"
 set "DOTNET=dotnet"
 if exist "%USERPROFILE%\.dotnet\dotnet.exe" set "DOTNET=%USERPROFILE%\.dotnet\dotnet.exe"

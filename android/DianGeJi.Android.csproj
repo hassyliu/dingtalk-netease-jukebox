@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Android 端：手机当点歌机的播放主机（前台服务常驻，耳机孔 / 蓝牙出声）。 -->
+  <PropertyGroup>
+    <TargetFramework>net10.0-android</TargetFramework>
+    <!-- Android 9：MediaPlayer.SetPreferredDevice 需要 API 28 -->
+    <SupportedOSPlatformVersion>28</SupportedOSPlatformVersion>
+    <OutputType>Exe</OutputType>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <RootNamespace>DianGeJi.Droid</RootNamespace>
+    <AssemblyName>DianGeJi.Android</AssemblyName>
+    <ApplicationId>com.diangeji.jukebox</ApplicationId>
+    <ApplicationTitle>点歌机</ApplicationTitle>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0</ApplicationDisplayVersion>
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+    <!-- 用 .NET 自己的 HttpClient 实现，行为和桌面端完全一致（Set-Cookie、http 歌曲地址等） -->
+    <UseNativeHttpHandler>false</UseNativeHttpHandler>
+    <!-- 设置和状态用反射式 JSON 序列化，核心库整个保留，不让裁剪器删掉 -->
+    <JsonSerializerIsReflectionEnabledByDefault>true</JsonSerializerIsReflectionEnabledByDefault>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <TrimmerRootAssembly Include="DianGeJi.Core" RootMode="All" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\core\DianGeJi.Core.csproj" />
+    <PackageReference Include="QRCoder" Version="1.8.1" />
+  </ItemGroup>
+
+</Project>

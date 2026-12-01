@@ -45,12 +45,13 @@ public sealed class Jukebox
     private readonly Queue<Song> _idlePool = new();
     private volatile bool _running;
 
-    public AudioPlayer Player { get; } = new();
+    public IAudioPlayer Player { get; }
 
-    public Jukebox(AppSettings cfg, NcmClient ncm)
+    public Jukebox(AppSettings cfg, NcmClient ncm, IAudioPlayer player)
     {
         _cfg = cfg;
         _ncm = ncm;
+        Player = player;
         Player.Volume = cfg.Volume;
         Player.SetDeviceName(cfg.Device);
         Player.TrackEnded += OnTrackEnded;

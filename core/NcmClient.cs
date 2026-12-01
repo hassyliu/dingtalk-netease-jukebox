@@ -13,7 +13,7 @@ public sealed class NcmException(string message) : Exception(message);
 
 /// <summary>
 /// 网易云音乐接口（eapi 加密，移植自 NeteaseCloudMusicApi Enhanced）。
-/// 登录 cookie 用 DPAPI 加密存在 %APPDATA%\点歌机\netease.dat。
+/// 登录 cookie 加密后存在数据目录的 netease.dat。
 /// </summary>
 public sealed partial class NcmClient
 {
@@ -88,6 +88,14 @@ public sealed partial class NcmClient
         {
             Log.Error("保存网易云登录信息失败", e);
         }
+    }
+
+    /// <summary>直接换成另一台设备的登录 cookie（从电脑端导入，免扫码）。</summary>
+    public void ImportCookies(IReadOnlyDictionary<string, string> cookies)
+    {
+        lock (_gate)
+            _cookies = new Dictionary<string, string>(cookies);
+        SaveSession();
     }
 
     public void Logout()

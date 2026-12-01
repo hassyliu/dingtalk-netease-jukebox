@@ -100,6 +100,24 @@
 - 卡片发不出来：机器人会回复错误原因。常见的是没开通权限、模板没发布、模板没有关联这个应用
 - 点按钮没反应：打开运行日志，搜"卡片回调"，看收到的参数是否有 `action`；没有的话检查按钮是不是选了**回传请求**并加了回传参数
 
+## Android 版（用旧手机当点歌机）
+
+旧手机插着充电、耳机孔接音箱，就能代替电脑当播放主机（Android 9 及以上）。**电脑版和手机版不要同时运行**：两边连的是同一个钉钉机器人，消息会随机落到其中一台。
+
+1. 手机打开 USB 调试并连上电脑，双击 **`build-android.bat`**：编译出 `点歌机.apk` 并安装到手机（也可以把 apk 拷到手机上手动安装）
+2. 电脑上运行 `powershell -ExecutionPolicy Bypass -File tools\push-to-phone.ps1`：把电脑版的设置（含 Client Secret）和网易云登录直接搬到手机上，不用在手机上打字、扫码
+3. 手机上点歌机里点「关闭电池优化」，在最近任务里把点歌机锁定；Wi-Fi「休眠时保持连接」选「始终」
+
+手机版作为前台服务常驻（通知栏可以暂停 / 切歌 / 退出），开机自动启动。插着耳机线时声音走耳机孔，也可以在输出设备里固定选「耳机孔」或蓝牙音箱。
+
+### 网页控制台
+
+手机平时不用看：在同一个 Wi-Fi 下用电脑浏览器打开 `http://手机IP:8848/?k=访问密钥`，可以看正在播放、点歌 / 插队、调整播放列表、导入歌单、设置空闲歌单、改设置、扫码登录网易云。
+
+- 链接怎么拿：**管理员私聊机器人发「控制台」**（链接带访问密钥，群里发会被拒绝），或者看手机上点歌机的状态栏
+- 第一次用带 `?k=` 的链接打开后密钥记在浏览器 Cookie 里，之后直接打开 `http://手机IP:8848/` 就行
+- 手机 IP 变了的话再私聊机器人要一次链接；建议在路由器里给手机固定 IP
+
 ## 数据存在哪里
 
 | 位置 | 内容 |
@@ -123,16 +141,14 @@ DPAPI 加密绑定当前 Windows 账号：别人拷走这些文件也解不开�
 
 ## 开发
 
-源代码在 `desktop/`（C# / WPF / .NET 8）：
+C# / .NET 10，三个项目：
 
-| 文件 | 作用 |
+| 位置 | 作用 |
 |---|---|
-| `Core/NcmClient.cs` | 网易云接口（eapi 加密） |
-| `Core/AudioPlayer.cs` | 播放（Media Foundation 解码 + WASAPI 输出） |
-| `Core/Jukebox.cs` | 播放队列、空闲歌单、下载缓存 |
-| `Core/DingTalkBot.cs` | 钉钉 Stream 连接和点歌指令 |
-| `Core/DingTalkCards.cs` | 钉钉互动卡片：投递、自动刷新、按钮回调 |
-| `Core/AppSettings.cs` | 设置和加密存储 |
-| `MainWindow.xaml` / `MainViewModel.cs` | 界面 |
+| `core/` | 跨平台核心，两端共用：`NcmClient`（网易云 eapi）、`Jukebox`（队列 / 空闲歌单 / 缓存）、`DingTalkBot` / `DingTalkCards`（钉钉 Stream、指令、互动卡片）、`WebConsole`（网页控制台）、`AppSettings` |
+| `desktop/` | Windows 版（WPF）：NAudio 播放（Media Foundation + WASAPI）、DPAPI 加密、托盘 |
+| `android/` | Android 版：MediaPlayer 播放、Keystore 加密、前台服务、开机自启 |
 
-改完代码后双击 **`build.bat`** 重新生成 `点歌机.exe`（需要 .NET 8 SDK）。
+播放器和加密通过 `core/Platform.cs` 里的 `IAudioPlayer` / `ISecretProtector` 接口由各平台实现。
+
+改完代码后双击 **`build.bat`** 重新生成 `点歌机.exe`，**`build-android.bat`** 生成并安装 `点歌机.apk`（需要 .NET 10 SDK；Android 版还要 `dotnet workload install android`，Android SDK 和 JDK 21 放在 `%LOCALAPPDATA%\Android\`）。

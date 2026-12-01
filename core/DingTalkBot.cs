@@ -26,6 +26,7 @@ public sealed class DingTalkBot
         - **面板** 发一张播放面板卡片，可以直接点按钮切歌、暂停、点歌
         - **吊顶** 把播放面板固定在群顶部（管理员）
         - **当前** 查看正在播放
+        - **控制台** 获取网页控制台链接（管理员私聊）
         - **切歌** 跳过当前歌曲
         - **暂停 / 继续**
         - **删除 N** 删除列表第 N 首（自己点的）
@@ -43,6 +44,9 @@ public sealed class DingTalkBot
 
     public string Status { get; private set; } = "未配置";
     public string? LastMessage { get; private set; }
+
+    /// <summary>网页控制台链接（含访问密钥）；没有开控制台的平台为 null。</summary>
+    public Func<string?>? ConsoleUrl { get; set; }
     public DingTalkCards Cards { get; }
 
     public DingTalkBot(AppSettings cfg, Jukebox jb, NcmClient ncm)
@@ -428,6 +432,17 @@ public sealed class DingTalkBot
                     return new TextReply("还没有配置吊顶卡片：在点歌机「设置 → 钉钉机器人 → 互动卡片」里填写吊顶卡片模板 ID");
                 await Cards.SendTopAsync(s.Target);
                 return new TextReply("播放面板已固定在群顶部");
+            case "控制台" or "后台" or "console":
+                if (ConsoleUrl == null)
+                    return new TextReply("这台点歌机没有开启网页控制台");
+                if (!isAdmin)
+                    return new TextReply("只有管理员可以获取控制台链接");
+                // 链接里带着访问密钥，不能发到群里
+                if (s.IsGroup)
+                    return new TextReply("控制台链接带访问密钥，请私聊我发「控制台」");
+                return ConsoleUrl() is { } url
+                    ? new TextReply($"网页控制台（和点歌机连同一个 Wi-Fi 时可以打开）：\n{url}")
+                    : new TextReply("点歌机现在没有连上局域网，拿不到控制台地址");
             case "当前" or "正在播放" or "现在" or "np":
                 return NowReply();
             case "删除" or "删":
